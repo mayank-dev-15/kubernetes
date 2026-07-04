@@ -389,7 +389,7 @@ func makePodSourceConfig(ctx context.Context, kubeCfg *kubeletconfiginternal.Kub
 
 	// define url config source
 	if kubeCfg.StaticPodURL != "" {
-		logger.Info("Adding pod URL with HTTP header", "URL", kubeCfg.StaticPodURL, "header", manifestURLHeader)
+		logger.Info("Adding pod URL with HTTP header", "URL", kubeCfg.StaticPodURL, "header", redactSensitiveHeaders(manifestURLHeader))
 		config.NewSourceURL(logger, kubeCfg.StaticPodURL, manifestURLHeader, nodeName, kubeCfg.HTTPCheckFrequency.Duration, cfg.Channel(ctx, kubetypes.HTTPSource))
 	}
 
@@ -398,6 +398,34 @@ func makePodSourceConfig(ctx context.Context, kubeCfg *kubeletconfiginternal.Kub
 		config.NewSourceApiserver(logger, kubeDeps.KubeClient, nodeName, nodeHasSynced, cfg.Channel(ctx, kubetypes.ApiserverSource))
 	}
 	return cfg, nil
+}
+
+// redactSensitiveHeaders returns a copy of headers with sensitive values masked.
+func redactSensitiveHeaders(header http.Header) http.Header {
+	redacted := make(http.Header, len(header))
+	for key, values := range header {
+		vals := make([]string, len(values))
+		for i, v := range values {
+			if isSensitiveHeader(key) {
+				vals[i] = "***"
+			} else {
+				vals[i] = v
+			}
+		}
+		redacted[key] = vals
+	}
+	return redacted
+}
+
+// isSensitiveHeader returns true if the header key is known to carry sensitive data.
+func isSensitiveHeader(key string) bool {
+	switch strings.ToLower(key) {
+	case "authorization", "proxy-authorization", "cookie", "set-cookie",
+		"x-api-key", "x-auth-token", "x-auth-user", "x-auth-key",
+		"x-secret", "x-credential", "x-credentials":
+		return true
+	}
+	return false
 }
 
 // PreInitRuntimeService will init runtime service before RunKubelet.
